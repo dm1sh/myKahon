@@ -1,4 +1,4 @@
-From 1775a18b9d8f6abbb922f2b62939ed8f0830f863 Mon Sep 17 00:00:00 2001
+From a94bf7564064e70de620f99bedf000ece8f49c61 Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Sun, 16 Aug 2026 19:07:46 +0300
 Subject: [PATCH 1/2] Switch shikimori tracker to use shikimori.rip
@@ -12,10 +12,10 @@ the Apollo Gradle configuration (AmanoTeam/Kahon ec614bb4c).
  2 files changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 80b5d5887..0e5feee27 100644
+index 2008dd9..2d9af1b 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -320,7 +320,7 @@ apollo {
+@@ -318,7 +318,7 @@ apollo {
          srcDir(file(srcDir))
  
          introspection {
@@ -25,10 +25,10 @@ index 80b5d5887..0e5feee27 100644
          }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
-index bc02fa039..13aa54bea 100644
+index acd984d..e39fdd8 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
-@@ -213,15 +213,15 @@ class ShikimoriApi(
+@@ -211,15 +211,15 @@ class ShikimoriApi(
      )
  
      companion object {
@@ -47,6 +47,3 @@ index bc02fa039..13aa54bea 100644
  
          fun authUrl(): Uri = LOGIN_URL.toUri().buildUpon()
              .appendQueryParameter("client_id", CLIENT_ID)
--- 
-2.52.0
-

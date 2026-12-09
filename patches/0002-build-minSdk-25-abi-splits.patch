@@ -1,7 +1,7 @@
-From 82e4714f2df9216b5dee52ca38e4a83eaf227970 Mon Sep 17 00:00:00 2001
+From cf855e892b9419c16684f86e50eeb909da93c9f0 Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Thu, 3 Sep 2026 12:00:00 +0100
-Subject: [PATCH] Build: minSdk 25, per-ABI APK splits, universal APK
+Subject: [PATCH 2/2] Build: minSdk 25, per-ABI APK splits, universal APK
 
 Lower minSdk to 25 and produce per-ABI APKs for armeabi-v7a,
 arm64-v8a, x86 and x86_64 plus a universal APK.
@@ -14,6 +14,8 @@ For API 25 compatibility:
   the splash screen resource lookup at runtime).
 - Guard canRequestPackageInstalls() (API 26+) in the install permission
   state observer to avoid a NoSuchMethodError on API < 26.
+- Replace the java.nio.file.Files.move() call in TtlDiskCache with
+  File.renameTo(), since java.nio.file is unavailable on API 25.
 ---
  app/build.gradle.kts                          | 11 ++++-
  .../kanade/presentation/util/Permissions.kt   |  7 ++-
@@ -26,8 +28,9 @@ For API 25 compatibility:
  app/src/main/res/drawable/sc_history_48dp.xml | 43 ++++++++-----------
  .../res/drawable/sc_new_releases_48dp.xml     | 43 ++++++++-----------
  .../main/res/mipmap-anydpi/ic_launcher.xml    |  9 ++++
+ .../mihon/core/common/cache/TtlDiskCache.kt   |  8 ++--
  gradle/mihon.versions.toml                    |  2 +-
- 12 files changed, 202 insertions(+), 103 deletions(-)
+ 13 files changed, 207 insertions(+), 106 deletions(-)
  create mode 100644 app/src/main/res/drawable-v26/sc_collections_bookmark_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_explore_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_history_48dp.xml
@@ -35,11 +38,11 @@ For API 25 compatibility:
  create mode 100644 app/src/main/res/mipmap-anydpi/ic_launcher.xml
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index df75647..9788bce 100644
+index 2d9af1b..70a033f 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -19,7 +19,7 @@ plugins {
-     alias(libs.plugins.apollo)
+@@ -24,7 +24,7 @@ aboutLibraries {
+     }
  }
  
 -val supportedAbis = setOf("armeabi-v7a", "arm64-v8a")
@@ -47,7 +50,7 @@ index df75647..9788bce 100644
  
  android {
      namespace = "eu.kanade.tachiyomi"
-@@ -100,6 +100,15 @@ android {
+@@ -94,6 +94,15 @@ android {
          }
      }
  
@@ -426,8 +429,34 @@ index 0000000..5876272
 +        android:drawable="@drawable/ic_launcher_foreground"
 +        android:gravity="center" />
 +</layer-list>
+diff --git a/core/common/src/main/kotlin/mihon/core/common/cache/TtlDiskCache.kt b/core/common/src/main/kotlin/mihon/core/common/cache/TtlDiskCache.kt
+index 24a6146..d736f74 100644
+--- a/core/common/src/main/kotlin/mihon/core/common/cache/TtlDiskCache.kt
++++ b/core/common/src/main/kotlin/mihon/core/common/cache/TtlDiskCache.kt
+@@ -15,8 +15,6 @@ import java.io.FileNotFoundException
+ import java.io.IOException
+ import java.io.InputStream
+ import java.io.OutputStream
+-import java.nio.file.Files
+-import java.nio.file.StandardCopyOption
+ import java.util.UUID
+ import kotlin.time.Duration
+ import kotlin.time.Duration.Companion.seconds
+@@ -301,7 +299,11 @@ class TtlDiskCache(
+     }
+ 
+     private fun move(from: File, to: File) {
+-        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
++        // java.nio.file is unavailable below API 26, and File.renameTo is atomic on the same
++        // filesystem on Android. Fall back to a copy when the rename isn't possible.
++        if (from.renameTo(to)) return
++        from.copyTo(to, overwrite = true)
++        from.delete()
+     }
+ 
+     private fun tempFile(parent: File, name: String) = File(parent, "$name.$TEMP_INFIX${UUID.randomUUID()}")
 diff --git a/gradle/mihon.versions.toml b/gradle/mihon.versions.toml
-index f602295..452ebf8 100644
+index 53f4e77..abed0af 100644
 --- a/gradle/mihon.versions.toml
 +++ b/gradle/mihon.versions.toml
 @@ -1,6 +1,6 @@
