@@ -1,4 +1,4 @@
-From cf855e892b9419c16684f86e50eeb909da93c9f0 Mon Sep 17 00:00:00 2001
+From f9dc09576c06ae061240759208e78d75b2fbae65 Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Thu, 3 Sep 2026 12:00:00 +0100
 Subject: [PATCH 2/2] Build: minSdk 25, per-ABI APK splits, universal APK
@@ -16,9 +16,17 @@ For API 25 compatibility:
   state observer to avoid a NoSuchMethodError on API < 26.
 - Replace the java.nio.file.Files.move() call in TtlDiskCache with
   File.renameTo(), since java.nio.file is unavailable on API 25.
+- Override ca.mpreg:webgpuviewer's minSdk 26 in the manifest and gate
+  the WebGPU renderer and settings to API 26+, falling back to the
+  legacy reader and cover viewer below that.
 ---
  app/build.gradle.kts                          | 11 ++++-
+ app/src/main/AndroidManifest.xml              |  4 ++
+ .../manga/components/MangaCoverDialog.kt      |  5 ++-
+ .../settings/screen/SettingsAdvancedScreen.kt | 18 +++++---
  .../kanade/presentation/util/Permissions.kt   |  7 ++-
+ .../reader/setting/ReaderSettingsViewModel.kt | 15 +++++--
+ .../ui/reader/setting/ReadingMode.kt          |  6 ++-
  .../sc_collections_bookmark_48dp.xml          | 26 +++++++++++
  .../main/res/drawable-v26/sc_explore_48dp.xml | 26 +++++++++++
  .../main/res/drawable-v26/sc_history_48dp.xml | 26 +++++++++++
@@ -30,7 +38,7 @@ For API 25 compatibility:
  .../main/res/mipmap-anydpi/ic_launcher.xml    |  9 ++++
  .../mihon/core/common/cache/TtlDiskCache.kt   |  8 ++--
  gradle/mihon.versions.toml                    |  2 +-
- 13 files changed, 207 insertions(+), 106 deletions(-)
+ 18 files changed, 244 insertions(+), 117 deletions(-)
  create mode 100644 app/src/main/res/drawable-v26/sc_collections_bookmark_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_explore_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_history_48dp.xml
@@ -66,6 +74,80 @@ index 2d9af1b..70a033f 100644
      dependenciesInfo {
          includeInApk = Config.includeDependencyInfo
          includeInBundle = Config.includeDependencyInfo
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 6ceb3ea..54c184b 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -2,6 +2,10 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:tools="http://schemas.android.com/tools">
+ 
++    <!-- ca.mpreg:webgpuviewer declares minSdk 26, but the app only uses it behind
++         API 26 guards and falls back to the legacy renderer below that. -->
++    <uses-sdk tools:overrideLibrary="ca.mpreg.webgpuviewer" />
++
+     <!-- Internet -->
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+diff --git a/app/src/main/java/eu/kanade/presentation/manga/components/MangaCoverDialog.kt b/app/src/main/java/eu/kanade/presentation/manga/components/MangaCoverDialog.kt
+index ff7dc47..9086619 100644
+--- a/app/src/main/java/eu/kanade/presentation/manga/components/MangaCoverDialog.kt
++++ b/app/src/main/java/eu/kanade/presentation/manga/components/MangaCoverDialog.kt
+@@ -2,6 +2,7 @@ package eu.kanade.presentation.manga.components
+ 
+ import android.graphics.Bitmap
+ import android.graphics.drawable.BitmapDrawable
++import android.os.Build
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Row
+@@ -79,7 +80,9 @@ fun MangaCoverDialog(
+     onEditClick: ((EditCoverAction) -> Unit)?,
+     onDismissRequest: () -> Unit,
+ ) {
+-    val useNewRenderer = LocalContext.current.appGraph.basePreferences.highQualityRenderer.get()
++    // ca.mpreg:webgpuviewer requires API 26, so use the legacy renderer below that.
++    val useNewRenderer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
++        LocalContext.current.appGraph.basePreferences.highQualityRenderer.get()
+     val view = LocalView.current
+ 
+     Dialog(
+diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
+index 6ec9eef..b300700 100644
+--- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
++++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
+@@ -2,6 +2,7 @@ package eu.kanade.presentation.more.settings.screen
+ 
+ import android.annotation.SuppressLint
+ import android.content.Intent
++import android.os.Build
+ import android.provider.Settings
+ import android.webkit.WebStorage
+ import android.webkit.WebView
+@@ -389,12 +390,17 @@ data object SettingsAdvancedScreen : SearchableSettings {
+         val context = LocalContext.current
+         return Preference.PreferenceGroup(
+             title = stringResource(MR.strings.pref_category_reader),
+-            preferenceItems = listOf(
+-                Preference.PreferenceItem.SwitchPreference(
+-                    preference = basePreferences.highQualityRenderer,
+-                    title = stringResource(MR.strings.pref_high_quality_renderer),
+-                ),
+-            ),
++            preferenceItems = buildList {
++                // ca.mpreg:webgpuviewer requires API 26
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                    add(
++                        Preference.PreferenceItem.SwitchPreference(
++                            preference = basePreferences.highQualityRenderer,
++                            title = stringResource(MR.strings.pref_high_quality_renderer),
++                        ),
++                    )
++                }
++            },
+         )
+     }
+ 
 diff --git a/app/src/main/java/eu/kanade/presentation/util/Permissions.kt b/app/src/main/java/eu/kanade/presentation/util/Permissions.kt
 index 80c2f90..924e7bc 100644
 --- a/app/src/main/java/eu/kanade/presentation/util/Permissions.kt
@@ -90,6 +172,76 @@ index 80c2f90..924e7bc 100644
              }
          }
          lifecycleOwner.lifecycle.addObserver(observer)
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderSettingsViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderSettingsViewModel.kt
+index f5c9490..00f1208 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderSettingsViewModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderSettingsViewModel.kt
+@@ -1,5 +1,6 @@
+ package eu.kanade.tachiyomi.ui.reader.setting
+ 
++import android.os.Build
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.viewModelScope
+ import eu.kanade.domain.base.BasePreferences
+@@ -17,6 +18,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuSettings
+ import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.SimpleLongStripSettings
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.FlowPreview
++import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+@@ -59,9 +61,14 @@ class ReaderSettingsViewModel(
+         )
+ 
+     /**
+-     * Whether the viewers are the WebGPU ones.
++     * Whether the viewers are the WebGPU ones. Always false below API 26, which
++     * ca.mpreg:webgpuviewer requires.
+      */
+-    val isWebGpu = basePreferences.highQualityRenderer
++    val isWebGpu: Flow<Boolean> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++        basePreferences.highQualityRenderer.changes()
++    } else {
++        flowOf(false)
++    }
+ 
+     val general = settings(
+         preferences.readerTheme,
+@@ -305,7 +312,9 @@ class ReaderSettingsViewModel(
+      * Called when a viewer is made for [readingMode].
+      */
+     fun setViewerReadingMode(readingMode: ReadingMode) {
+-        viewerMode.value = ViewerMode(readingMode, isWebGpu.get())
++        val useWebGpu = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
++            basePreferences.highQualityRenderer.get()
++        viewerMode.value = ViewerMode(readingMode, useWebGpu)
+     }
+ 
+     fun setReadingMode(readingMode: ReadingMode) = readerViewModel.setMangaReadingMode(readingMode)
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReadingMode.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReadingMode.kt
+index 2814855..5e5d321 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReadingMode.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReadingMode.kt
+@@ -1,5 +1,6 @@
+ package eu.kanade.tachiyomi.ui.reader.setting
+ 
++import android.os.Build
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import dev.icerock.moko.resources.StringResource
+ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+@@ -77,7 +78,10 @@ enum class ReadingMode(
+         }
+ 
+         fun toViewer(preference: Int?, activity: ReaderActivity): Viewer {
+-            if (activity.appGraph.basePreferences.highQualityRenderer.get()) {
++            // The WebGPU viewer requires API 26 (ca.mpreg:webgpuviewer), so fall back below that.
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
++                activity.appGraph.basePreferences.highQualityRenderer.get()
++            ) {
+                 return when (fromPreference(preference)) {
+                     LEFT_TO_RIGHT -> WebGpuViewer(activity, isReversed = false, isVertical = false)
+                     RIGHT_TO_LEFT -> WebGpuViewer(activity, isReversed = true, isVertical = false)
 diff --git a/app/src/main/res/drawable-v26/sc_collections_bookmark_48dp.xml b/app/src/main/res/drawable-v26/sc_collections_bookmark_48dp.xml
 new file mode 100644
 index 0000000..a20cbef
