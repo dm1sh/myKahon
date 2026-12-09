@@ -1,4 +1,4 @@
-From f9dc09576c06ae061240759208e78d75b2fbae65 Mon Sep 17 00:00:00 2001
+From e55b4e8b919a8e9e5b774701136599965131a446 Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Thu, 3 Sep 2026 12:00:00 +0100
 Subject: [PATCH 2/2] Build: minSdk 25, per-ABI APK splits, universal APK
@@ -16,12 +16,14 @@ For API 25 compatibility:
   state observer to avoid a NoSuchMethodError on API < 26.
 - Replace the java.nio.file.Files.move() call in TtlDiskCache with
   File.renameTo(), since java.nio.file is unavailable on API 25.
-- Override ca.mpreg:webgpuviewer's minSdk 26 in the manifest and gate
-  the WebGPU renderer and settings to API 26+, falling back to the
-  legacy reader and cover viewer below that.
+
+The only release-runtime libraries that declare minSdk 26 are
+ca.mpreg:webgpuviewer and its androidx.webgpu dependency. Override both
+in the manifest and gate the WebGPU renderer, cover viewer, and settings
+to API 26+, falling back to the legacy renderer below that.
 ---
  app/build.gradle.kts                          | 11 ++++-
- app/src/main/AndroidManifest.xml              |  4 ++
+ app/src/main/AndroidManifest.xml              |  5 +++
  .../manga/components/MangaCoverDialog.kt      |  5 ++-
  .../settings/screen/SettingsAdvancedScreen.kt | 18 +++++---
  .../kanade/presentation/util/Permissions.kt   |  7 ++-
@@ -38,7 +40,7 @@ For API 25 compatibility:
  .../main/res/mipmap-anydpi/ic_launcher.xml    |  9 ++++
  .../mihon/core/common/cache/TtlDiskCache.kt   |  8 ++--
  gradle/mihon.versions.toml                    |  2 +-
- 18 files changed, 244 insertions(+), 117 deletions(-)
+ 18 files changed, 245 insertions(+), 117 deletions(-)
  create mode 100644 app/src/main/res/drawable-v26/sc_collections_bookmark_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_explore_48dp.xml
  create mode 100644 app/src/main/res/drawable-v26/sc_history_48dp.xml
@@ -75,16 +77,17 @@ index 2d9af1b..70a033f 100644
          includeInApk = Config.includeDependencyInfo
          includeInBundle = Config.includeDependencyInfo
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 6ceb3ea..54c184b 100644
+index 6ceb3ea..927d5bd 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -2,6 +2,10 @@
+@@ -2,6 +2,11 @@
  <manifest xmlns:android="http://schemas.android.com/apk/res/android"
      xmlns:tools="http://schemas.android.com/tools">
  
-+    <!-- ca.mpreg:webgpuviewer declares minSdk 26, but the app only uses it behind
-+         API 26 guards and falls back to the legacy renderer below that. -->
-+    <uses-sdk tools:overrideLibrary="ca.mpreg.webgpuviewer" />
++    <!-- ca.mpreg:webgpuviewer and its androidx.webgpu dependency declare minSdk 26,
++         but the WebGPU renderer is only used behind API 26 guards and falls back
++         to the legacy renderer below that. -->
++    <uses-sdk tools:overrideLibrary="androidx.webgpu,ca.mpreg.webgpuviewer" />
 +
      <!-- Internet -->
      <uses-permission android:name="android.permission.INTERNET" />
