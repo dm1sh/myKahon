@@ -1,4 +1,4 @@
-From 4e4a84f212c968afbbfc7f7bd88a274d37e1c46d Mon Sep 17 00:00:00 2001
+From e45753827ee9e508537a72e10d218e532f296f77 Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Thu, 3 Sep 2026 12:00:00 +0100
 Subject: [PATCH 2/2] Build: minSdk 25, per-ABI APK splits, universal APK

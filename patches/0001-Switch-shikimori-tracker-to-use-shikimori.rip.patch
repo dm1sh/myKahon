@@ -1,4 +1,4 @@
-From a94bf7564064e70de620f99bedf000ece8f49c61 Mon Sep 17 00:00:00 2001
+From 5492f2d123d0cf19e909760be742cf621592623e Mon Sep 17 00:00:00 2001
 From: dm1sh <me@dmitriy.icu>
 Date: Sun, 16 Aug 2026 19:07:46 +0300
 Subject: [PATCH 1/2] Switch shikimori tracker to use shikimori.rip
@@ -6,10 +6,19 @@ Subject: [PATCH 1/2] Switch shikimori tracker to use shikimori.rip
 Also point the Apollo GraphQL introspection endpoint at shikimori.rip,
 since upstream moved the GraphQL API base out of ShikimoriApi.kt into
 the Apollo Gradle configuration (AmanoTeam/Kahon ec614bb4c).
+
+The rip API returns relative manga URLs, while older versions returned
+absolute shikimori.io/.one links. Normalize both to absolute
+shikimori.rip URLs so "open in browser" and "copy link" on existing and
+new tracks use the rip site.
 ---
- app/build.gradle.kts                                        | 2 +-
- .../kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt   | 6 +++---
- 2 files changed, 4 insertions(+), 4 deletions(-)
+ app/build.gradle.kts                              |  2 +-
+ .../eu/kanade/tachiyomi/data/track/Tracker.kt     |  5 +++++
+ .../tachiyomi/data/track/shikimori/Shikimori.kt   |  2 ++
+ .../data/track/shikimori/ShikimoriApi.kt          |  6 +++---
+ .../data/track/shikimori/ShikimoriUtils.kt        | 15 +++++++++++++--
+ .../tachiyomi/ui/manga/track/TrackInfoDialog.kt   |  8 +++++---
+ 6 files changed, 29 insertions(+), 9 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index 2008dd9..2d9af1b 100644
@@ -24,8 +33,37 @@ index 2008dd9..2d9af1b 100644
              schemaFile.set(file("$srcDir/shikimori.graphqls"))
          }
  
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/track/Tracker.kt b/app/src/main/java/eu/kanade/tachiyomi/data/track/Tracker.kt
+index 83d5b3f..1b0c54d 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/data/track/Tracker.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/track/Tracker.kt
+@@ -46,6 +46,11 @@ interface Tracker {
+ 
+     fun displayScore(track: DomainTrack): String
+ 
++    /**
++     * The public page for [track], used by the "open in browser" and "copy link" actions.
++     */
++    fun getTrackingUrl(track: DomainTrack): String = track.remoteUrl
++
+     suspend fun update(track: Track, didReadChapter: Boolean = false): Track
+ 
+     suspend fun bind(track: Track, hasReadChapters: Boolean = false): Track
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/Shikimori.kt b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/Shikimori.kt
+index c34bbbb..710aa7a 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/Shikimori.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/Shikimori.kt
+@@ -47,6 +47,8 @@ class Shikimori(
+         return track.score.toInt().toString()
+     }
+ 
++    override fun getTrackingUrl(track: DomainTrack): String = track.remoteUrl.toShikimoriRipUrl()
++
+     private suspend fun add(track: Track): Track {
+         return api.addLibManga(track, getUsername())
+     }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
-index acd984d..e39fdd8 100644
+index acd984d..14bb43c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriApi.kt
 @@ -211,15 +211,15 @@ class ShikimoriApi(
@@ -33,7 +71,7 @@ index acd984d..e39fdd8 100644
  
      companion object {
 -        private const val BASE_URL = "https://shikimori.io"
-+        private const val BASE_URL = "https://shikimori.rip"
++        const val BASE_URL = "https://shikimori.rip"
          private const val API_URL = "$BASE_URL/api"
          private const val OAUTH_URL = "$BASE_URL/oauth/token"
          private const val LOGIN_URL = "$BASE_URL/oauth/authorize"
@@ -47,3 +85,74 @@ index acd984d..e39fdd8 100644
  
          fun authUrl(): Uri = LOGIN_URL.toUri().buildUpon()
              .appendQueryParameter("client_id", CLIENT_ID)
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriUtils.kt b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriUtils.kt
+index 9bf71dc..f4a8e54 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriUtils.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/track/shikimori/ShikimoriUtils.kt
+@@ -10,13 +10,24 @@ import mihon.graphql.shikimori.type.MangaKindEnum
+ import mihon.graphql.shikimori.type.MangaStatusEnum
+ import mihon.graphql.shikimori.type.UserRateStatusEnum
+ 
++/**
++ * Shikimori.rip returns relative URLs (and older API versions returned shikimori.io
++ * ones), so normalize every manga link to the site the tracker actually uses.
++ */
++internal fun String.toShikimoriRipUrl(): String = when {
++    startsWith("http://") || startsWith("https://") ->
++        replaceFirst(Regex("^https?://[^/]+"), ShikimoriApi.BASE_URL)
++    startsWith("/") -> ShikimoriApi.BASE_URL + this
++    else -> "${ShikimoriApi.BASE_URL}/$this"
++}
++
+ internal fun ShikimoriGetLibMangaQuery.Manga.toTrack(trackId: Long): Track {
+     val sManga = this
+     return Track.create(trackId).apply {
+         remote_id = sManga.id.toLong()
+         title = sManga.name
+         total_chapters = sManga.chapters.toLong()
+-        tracking_url = sManga.url
++        tracking_url = sManga.url.toShikimoriRipUrl()
+ 
+         if (sManga.userRate != null) {
+             // null if not in user's list, must not throw here because it'd break adding titles
+@@ -46,7 +57,7 @@ private fun MangaFragment.toTrackSearch(trackId: Long): TrackSearch {
+         cover_url = sManga.poster?.mainUrl.orEmpty()
+         summary = sManga.description.orEmpty()
+         score = sManga.score?.takeIf { it > 0.0 } ?: -1.0
+-        tracking_url = sManga.url
++        tracking_url = sManga.url.toShikimoriRipUrl()
+         publishing_status = sManga.status.toLocalString()
+         publishing_type = sManga.kind.toLocalString()
+         start_date = sManga.airedOn?.date.orEmpty()
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt
+index 9b25a3e..bd533cf 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/track/TrackInfoDialog.kt
+@@ -188,7 +188,7 @@ fun TrackInfoDialogHomeScreen(
+                     TrackerSearchRoute(
+                         mangaId = mangaId,
+                         initialQuery = it.track?.title ?: mangaTitle,
+-                        currentUrl = it.track?.remoteUrl,
++                        currentUrl = it.track?.let { track -> it.tracker.getTrackingUrl(track) },
+                         serviceId = it.tracker.id,
+                     ),
+                 )
+@@ -213,14 +213,16 @@ fun TrackInfoDialogHomeScreen(
+  * Opens registered tracker url in browser
+  */
+ private fun openTrackerInBrowser(context: Context, trackItem: TrackItem) {
+-    val url = trackItem.track?.remoteUrl ?: return
++    val track = trackItem.track ?: return
++    val url = trackItem.tracker.getTrackingUrl(track)
+     if (url.isNotBlank()) {
+         context.openInBrowser(url)
+     }
+ }
+ 
+ private fun Context.copyTrackerLink(trackItem: TrackItem) {
+-    val url = trackItem.track?.remoteUrl ?: return
++    val track = trackItem.track ?: return
++    val url = trackItem.tracker.getTrackingUrl(track)
+     if (url.isNotBlank()) {
+         copyToClipboard(url, url)
+     }
