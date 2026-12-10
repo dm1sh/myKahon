@@ -130,10 +130,25 @@ jobs:
           java-version: 25
           distribution: temurin
 
+      # Persist the Gradle User Home between runs. This restores downloaded
+      # dependencies, artifact transforms and the local build cache, so tasks
+      # whose inputs did not change since the previous upstream release are
+      # restored from cache instead of being rebuilt. The action deduplicates
+      # entries and prunes files the build did not touch, keeping the cache
+      # within the GitHub Actions storage limit.
+      - name: Set up Gradle
+        if: steps.check.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Assemble APK
         if: steps.check.outputs.skip != 'true'
         working-directory: upstream
-        run: ./gradlew --no-daemon assembleRelease
+        # Only assemble the app's release APKs (all ABI splits plus the
+        # universal APK). A bare `assembleRelease` also packages AARs for every
+        # library module, which the app never consumes (dry run: 689 vs 507
+        # tasks). `--build-cache` makes the persisted local build cache
+        # explicit rather than relying on the upstream gradle.properties.
+        run: ./gradlew --no-daemon --build-cache :app:assembleRelease
 
       - name: Set KAHON_VERSION
         if: steps.check.outputs.skip != 'true'
