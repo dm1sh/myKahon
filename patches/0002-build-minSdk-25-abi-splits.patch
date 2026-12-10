@@ -53,12 +53,13 @@ diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index 2d9af1b..70a033f 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -24,7 +24,7 @@ aboutLibraries {
+@@ -24,7 +24,8 @@ aboutLibraries {
      }
  }
  
 -val supportedAbis = setOf("armeabi-v7a", "arm64-v8a")
-+val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
++// Overridable from CI (comma separated) to build a subset of ABIs.
++val supportedAbis = (providers.gradleProperty("kahon.abis").orNull?.split(',')?.map { it.trim() } ?: listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")).toSet()
  
  android {
      namespace = "eu.kanade.tachiyomi"

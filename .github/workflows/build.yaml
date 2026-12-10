@@ -140,15 +140,34 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v6
 
+      # The upstream build already uses the configuration cache, but on a
+      # fresh clone it always has to calculate the task graph. Persist the
+      # entry so a run whose build scripts did not change can reuse it (the key
+      # covers every file that affects configuration). A stale entry is
+      # detected and discarded by Gradle itself, so a false hit only costs a
+      # reconfigure.
+      - name: Restore configuration cache
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: upstream/.gradle/configuration-cache
+          key: ${{ runner.os }}-gradle-config-v1-${{ hashFiles('upstream/**/*.gradle.kts', 'upstream/**/*.gradle', 'upstream/**/gradle.properties', 'upstream/gradle/**/*.toml', 'upstream/gradle/wrapper/gradle-wrapper.properties', 'upstream/settings.gradle.kts', 'upstream/build-logic/**/*.kts') }}
+
       - name: Assemble APK
         if: steps.check.outputs.skip != 'true'
         working-directory: upstream
-        # Only assemble the app's release APKs (all ABI splits plus the
+        # Only assemble the app's release APKs (the ABI splits plus the
         # universal APK). A bare `assembleRelease` also packages AARs for every
         # library module, which the app never consumes (dry run: 689 vs 507
         # tasks). `--build-cache` makes the persisted local build cache
         # explicit rather than relying on the upstream gradle.properties.
-        run: ./gradlew --no-daemon --build-cache :app:assembleRelease
+        #
+        # Native code (kad + flare + ffmpeg with LTO) is built for every ABI
+        # and is not Gradle-cacheable; on a 4-core runner it is ~half the
+        # build. Restrict the release to arm64-v8a and x86, which also keeps
+        # the APK set/universal APK small. `--configuration-cache` reuses the
+        # restored entry above.
+        run: ./gradlew --no-daemon --build-cache --configuration-cache -Pkahon.abis=arm64-v8a,x86 :app:assembleRelease
 
       - name: Set KAHON_VERSION
         if: steps.check.outputs.skip != 'true'
